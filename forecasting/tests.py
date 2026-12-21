@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 from django.core.management import call_command
 from django.test import TestCase
+from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import User
@@ -229,3 +230,107 @@ class ChronologicalSplitAndTrainingTests(TestCase):
         df = pd.DataFrame(rows)
         results = evaluate_and_select_model(df, val_days=25, test_days=25)
         self.assertTrue(results["best_name"].startswith("Baseline"))
+
+
+class ForecastDashboardViewTests(TestCase):
+    def setUp(self):
+        self.tomorrow = timezone.localdate() + timedelta(days=1)
+
+    def test_cook_sees_forecast_known_and_new_dish_without_training(self):
+        call_command("seed_sample_data", days=120, seed=42, stdout=StringIO())
+        cook = User.objects.get(username="sample_cook_1")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            artifact_path = Path(tmpdir) / "forecast_model.joblib"
+            with patch(
+                "forecasting.management.commands.train_forecast_model.MODEL_PATH",
+                artifact_path,
+            ):
+                call_command(
+                    "train_forecast_model",
+                    val_days=25,
+                    test_days=25,
+                    stdout=StringIO(),
+                )
+
+            self.client.force_login(cook)
+            with (
+                patch("forecasting.predictor.MODEL_PATH", artifact_path),
+                patch(
+                    "forecasting.modeling.evaluate_and_select_model",
+                    side_effect=AssertionError("Web request must never train models"),
+                ),
+            ):
+                # Known dish
+                resp_known = self.client.post(
+                    reverse("forecasting:forecast"),
+                    {
+                        "target_date": self.tomorrow.isoformat(),
+                        "dish_name": "Paneer Butter Masala Meal",
+                        "price": "160.00",
+                    },
+                )
+                self.assertEqual(resp_known.status_code, 200)
+                self.assertContains(resp_known, "boxes")
+                self.assertContains(resp_known, "Paneer Butter Masala Meal")
+                self.assertNotContains(resp_known, "New dish note:")
+
+                # Unseen / brand-new dish still predicts and shows New dish note
+                resp_new = self.client.post(
+                    reverse("forecasting:forecast"),
+                    {
+                        "target_date": self.tomorrow.isoformat(),
+                        "dish_name": "Kashmiri Dum Aloo",
+                        "price": "145.00",
+                    },
+                )
+                self.assertEqual(resp_new.status_code, 200)
+                self.assertContains(resp_new, "boxes")
+                self.assertContains(resp_new, "New dish note:")
+                self.assertContains(resp_new, "Sold-out history note:")
+
+    def test_cook_with_too_little_history_sees_not_enough_data_yet(self):
+        new_cook = User.objects.create_user(
+            username="brand_new_cook",
+            password="Password123!",
+            role=User.Role.COOK,
+            phone="9876543219",
+            pincode="560001",
+        )
+        # Only 2 prior menus (below minimum threshold of 5)
+        for offset in (1, 2):
+            d = timezone.localdate() - timedelta(days=offset)
+            DailyMenu.objects.create(
+                cook=new_cook,
+                date=d,
+                dish_name="Poha",
+                price=Decimal("70.00"),
+                cutoff_at=timezone.now() - timedelta(days=offset),
+                box_limit=10,
+            )
+
+        self.client.force_login(new_cook)
+        resp = self.client.post(
+            reverse("forecasting:forecast"),
+            {
+                "target_date": self.tomorrow.isoformat(),
+                "dish_name": "Poha",
+                "price": "70.00",
+            },
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Not enough data yet")
+
+    def test_customer_and_anonymous_cannot_access_forecast(self):
+        anon_resp = self.client.get(reverse("forecasting:forecast"))
+        self.assertEqual(anon_resp.status_code, 302)
+
+        customer = User.objects.create_user(
+            username="fc_view_cust",
+            password="Password123!",
+            role=User.Role.CUSTOMER,
+            phone="9876543218",
+            pincode="560001",
+        )
+        self.client.force_login(customer)
+        self.assertEqual(self.client.get(reverse("forecasting:forecast")).status_code, 403)

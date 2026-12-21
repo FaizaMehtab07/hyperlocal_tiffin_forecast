@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+
+{% block title %}Demand Forecast - Hyperlocal Tiffin{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <div class="col-lg-5">
+        <div class="card shadow-sm">
+            <div class="card-body p-4">
+                <h1 class="h4 mb-1">Tomorrow's Demand Forecast</h1>
+                <p class="text-muted small mb-3">
+                    Enter the dish and price you plan to cook so you know how many boxes to prep.
+                </p>
+
+                <form method="post" novalidate>
+                    {% csrf_token %}
+                    {% if form.non_field_errors %}
+                        <div class="alert alert-danger">{{ form.non_field_errors }}</div>
+                    {% endif %}
+                    {% for field in form %}
+                        <div class="mb-3">
+                            <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                            {{ field }}
+                            {% for error in field.errors %}
+                                <div class="text-danger small mt-1">{{ error }}</div>
+                            {% endfor %}
+                        </div>
+                    {% endfor %}
+                    <datalist id="cook-dish-suggestions">
+                        {% for dish in cook_dishes %}
+                            <option value="{{ dish }}"></option>
+                        {% endfor %}
+                    </datalist>
+                    <div class="d-grid">
+                        <button type="submit" class="btn btn-primary">Predict Boxes</button>
+                    </div>
+                </form>
+
+                {% if sold_out_total %}
+                    <div class="alert alert-warning small mt-3 mb-0">
+                        <strong>Sold-out history note:</strong> {{ sold_out_total }} of your past menu day(s) sold out
+                        (<code>boxes_left == 0</code>). On sold-out days, actual customer demand may have been higher than boxes sold.
+                    </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-7">
+        {% if result %}
+            {% if result.status == "insufficient_data" %}
+                <div class="card shadow-sm border-warning">
+                    <div class="card-body p-4">
+                        <h2 class="h4 text-warning-emphasis mb-2">{{ result.message }}</h2>
+                        <p class="text-muted mb-2">
+                            A cook needs at least <strong>5 prior menu days</strong> (including at least 1 menu in the last 7 days)
+                            before a reliable forecast can be generated.
+                        </p>
+                        <p class="small text-muted mb-0">
+                            Your history before {{ result.target_date|date:"d M Y" }}:
+                            <strong>{{ result.prior_menu_count }}</strong> prior menu day(s),
+                            <strong>{{ result.recent_7d_count }}</strong> menu(s) in the previous 7 days.
+                        </p>
+                    </div>
+                </div>
+            {% elif result.status == "model_missing" %}
+                <div class="card shadow-sm border-danger">
+                    <div class="card-body p-4">
+                        <h2 class="h5 text-danger mb-2">Model Not Trained Yet</h2>
+                        <p class="text-muted mb-0">{{ result.message }}</p>
+                    </div>
+                </div>
+            {% else %}
+                <div class="card shadow-sm border-primary">
+                    <div class="card-body p-4">
+                        <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-2">
+                            <span class="text-muted small">
+                                Forecast for <strong>{{ result.target_date|date:"D, d M Y" }}</strong>
+                            </span>
+                            <div class="d-flex gap-1">
+                                {% if result.is_new_dish %}
+                                    <span class="badge bg-info text-dark">New dish</span>
+                                {% endif %}
+                                {% if result.is_holiday %}
+                                    <span class="badge bg-warning text-dark">Holiday</span>
+                                {% endif %}
+                            </div>
+                        </div>
+
+                        <h2 class="h5 mb-1">{{ result.dish_name }} <span class="text-muted fw-normal">(&#8377;{{ result.price }})</span></h2>
+                        <div class="display-5 fw-bold text-primary my-3">
+                            {{ result.predicted_boxes }} boxes
+                        </div>
+                        <p class="small text-muted mb-3">
+                            Model estimate: <strong>{{ result.predicted_exact }}</strong> boxes
+                            using <strong>{{ result.model_name }}</strong>
+                            {% if result.final_test_mae %}
+                                (Final Test Month MAE: &plusmn;{{ result.final_test_mae|floatformat:2 }} boxes).
+                            {% endif %}
+                        </p>
+
+                        {% if result.is_new_dish %}
+                            <div class="alert alert-info small py-2">
+                                <strong>New dish note:</strong> You have not served "{{ result.dish_name }}" before,
+                                so this prediction relies on weekday, price, holiday status, and your recent box history.
+                            </div>
+                        {% endif %}
+
+                        {% if result.recent_sold_out_count %}
+                            <div class="alert alert-warning small py-2">
+                                <strong>Sold-out demand notice:</strong> {{ result.recent_sold_out_count }} of your menus in the past 7 days sold out.
+                                True demand may be higher than recorded boxes sold.
+                            </div>
+                        {% endif %}
+
+                        <div class="bg-light rounded p-3 small">
+                            <div class="fw-semibold mb-2">Evening-before signals used:</div>
+                            <div class="row g-2">
+                                <div class="col-sm-6">
+                                    Same weekday last week:
+                                    <strong>
+                                        {% if result.same_weekday_last_week != None %}
+                                            {{ result.same_weekday_last_week }} boxes
+                                        {% else %}
+                                            No menu 7 days ago
+                                        {% endif %}
+                                    </strong>
+                                </div>
+                                <div class="col-sm-6">
+                                    Previous 7-day avg ({{ result.recent_7d_count }} open day{{ result.recent_7d_count|pluralize }}):
+                                    <strong>{{ result.prev_7d_avg }} boxes</strong>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            {% endif %}
+        {% else %}
+            <div class="card shadow-sm">
+                <div class="card-body p-4 text-muted">
+                    <h2 class="h5 text-dark mb-2">How Tomorrow's Forecast Works</h2>
+                    <ul class="small mb-0">
+                        <li class="mb-1">Uses only information known the evening before (weekday, planned dish, price, holiday calendar, same weekday last week, and average across open days in the previous 7 days).</li>
+                        <li class="mb-1">Days when you did not publish a menu are treated as missing data, never as zero sales.</li>
+                        <li>Loads the pre-trained model from disk without ever training during a page request.</li>
+                    </ul>
+                </div>
+            </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

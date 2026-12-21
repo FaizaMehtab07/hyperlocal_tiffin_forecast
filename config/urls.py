@@ -21,4 +21,5 @@ urlpatterns = [
     path('admin/', admin.site.urls),
     path('', include('accounts.urls')),
     path('', include('tiffin.urls')),
+    path('', include('forecasting.urls')),
 ]

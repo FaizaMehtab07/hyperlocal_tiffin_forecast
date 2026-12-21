@@ -11,7 +11,10 @@
             Phone: <strong>{{ user.phone }}</strong>
         </p>
     </div>
-    <a href="{% url 'tiffin:menu_create' %}" class="btn btn-primary">+ Publish Daily Menu</a>
+    <div class="d-flex gap-2">
+        <a href="{% url 'forecasting:forecast' %}" class="btn btn-outline-primary">Tomorrow's Forecast</a>
+        <a href="{% url 'tiffin:menu_create' %}" class="btn btn-primary">+ Publish Daily Menu</a>
+    </div>
 </div>
 
 {% if menus %}
@@ -35,6 +38,9 @@
                         <ul class="list-unstyled small text-muted mb-3">
                             <li>Boxes left: <strong>{{ menu.boxes_left }}</strong> / {{ menu.box_limit }}</li>
                             <li>Cut-off: {{ menu.cutoff_at|date:"d M Y, h:i A" }}</li>
+                            {% if menu.is_sold_out %}
+                                <li class="text-danger">Sold out: true demand may exceed {{ menu.box_limit }}.</li>
+                            {% endif %}
                         </ul>
                         <div class="mt-auto d-flex gap-2">
                             <a href="{% url 'tiffin:menu_edit' menu.pk %}" class="btn btn-outline-primary btn-sm flex-grow-1">
