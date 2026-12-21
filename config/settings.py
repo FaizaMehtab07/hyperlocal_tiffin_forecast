@@ -52,6 +52,7 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     'accounts',
     'tiffin',
+    'forecasting',
 ]
 
 MIDDLEWARE = [
