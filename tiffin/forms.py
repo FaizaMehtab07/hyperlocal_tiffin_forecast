@@ -2,7 +2,7 @@ from django import forms
 
 from accounts.forms import apply_bootstrap_classes
 
-from .models import DailyMenu
+from .models import DailyMenu, Order
 
 
 class DailyMenuForm(forms.ModelForm):
@@ -32,6 +32,13 @@ class DailyMenuForm(forms.ModelForm):
     def __init__(self, *args, cook=None, **kwargs):
         self.cook = cook
         super().__init__(*args, **kwargs)
+        self.has_orders = bool(
+            self.instance and self.instance.pk and self.instance.orders.exists()
+        )
+        if self.has_orders:
+            # Lock date and dish once any order exists so order history stays accurate.
+            self.fields["date"].disabled = True
+            self.fields["dish_name"].disabled = True
         apply_bootstrap_classes(self)
 
     def clean(self):
@@ -44,3 +51,19 @@ class DailyMenuForm(forms.ModelForm):
             if duplicate.exists():
                 self.add_error("date", "You already have a menu published for this date.")
         return cleaned_data
+
+
+class OrderForm(forms.Form):
+    """Form for customers to enter box quantity when placing an order."""
+
+    quantity = forms.IntegerField(
+        min_value=1,
+        initial=1,
+        widget=forms.NumberInput(attrs={"min": "1"}),
+    )
+
+    def __init__(self, *args, max_boxes=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if max_boxes is not None and max_boxes >= 1:
+            self.fields["quantity"].widget.attrs["max"] = str(max_boxes)
+        apply_bootstrap_classes(self)

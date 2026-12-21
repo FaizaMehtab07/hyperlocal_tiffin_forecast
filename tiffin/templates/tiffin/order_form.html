@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+
+{% block title %}Place Order - Hyperlocal Tiffin{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-7 col-lg-5">
+        <div class="card shadow-sm">
+            <div class="card-body p-4">
+                <span class="text-muted small">{{ menu.date|date:"D, d M Y" }}</span>
+                <h1 class="h4 mt-1 mb-1">{{ menu.dish_name }}</h1>
+                <p class="text-muted small mb-3">
+                    Cook: <strong>{{ menu.cook.username }}</strong> &middot;
+                    Pincode {{ menu.cook.pincode }}
+                </p>
+
+                <div class="bg-light rounded p-3 mb-3 small">
+                    <div class="d-flex justify-content-between mb-1">
+                        <span>Price per box</span>
+                        <strong>&#8377;{{ menu.price }}</strong>
+                    </div>
+                    <div class="d-flex justify-content-between mb-1">
+                        <span>Boxes left</span>
+                        <strong>{{ menu.boxes_left }}</strong>
+                    </div>
+                    <div class="d-flex justify-content-between">
+                        <span>Order before</span>
+                        <strong>{{ menu.cutoff_at|date:"d M Y, h:i A" }}</strong>
+                    </div>
+                </div>
+
+                {% if not is_open %}
+                    <div class="alert alert-warning">
+                        This menu is currently closed for ordering.
+                    </div>
+                {% endif %}
+
+                <form method="post" novalidate>
+                    {% csrf_token %}
+                    {% if form.non_field_errors %}
+                        <div class="alert alert-danger">{{ form.non_field_errors }}</div>
+                    {% endif %}
+                    <div class="mb-3">
+                        <label class="form-label" for="{{ form.quantity.id_for_label }}">Number of boxes</label>
+                        {{ form.quantity }}
+                        {% for error in form.quantity.errors %}
+                            <div class="text-danger small mt-1">{{ error }}</div>
+                        {% endfor %}
+                    </div>
+                    <div class="d-grid gap-2 d-sm-flex">
+                        <button type="submit" class="btn btn-primary flex-sm-grow-1" {% if not is_open %}disabled{% endif %}>
+                            Place Order
+                        </button>
+                        <a href="{% url 'tiffin:customer_menus' %}" class="btn btn-outline-secondary">Back</a>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

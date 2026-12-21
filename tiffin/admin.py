@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import DailyMenu
+from .models import DailyMenu, Order
 
 
 @admin.register(DailyMenu)
@@ -18,3 +18,20 @@ class DailyMenuAdmin(admin.ModelAdmin):
     list_filter = ("date", "is_sample", "cook__pincode")
     search_fields = ("dish_name", "cook__username", "cook__pincode")
     ordering = ("-date", "cook__username")
+
+
+@admin.register(Order)
+class OrderAdmin(admin.ModelAdmin):
+    list_display = (
+        "id",
+        "menu",
+        "customer",
+        "quantity",
+        "status",
+        "created_at",
+        "cancelled_at",
+        "is_sample",
+    )
+    list_filter = ("status", "is_sample", "menu__date")
+    search_fields = ("customer__username", "menu__dish_name", "menu__cook__username")
+    ordering = ("-created_at",)

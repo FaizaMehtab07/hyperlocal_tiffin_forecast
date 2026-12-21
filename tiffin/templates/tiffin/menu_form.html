@@ -12,6 +12,11 @@
                     <p class="text-muted small mb-3">
                         Currently {{ menu.boxes_left }} of {{ menu.box_limit }} boxes left.
                     </p>
+                    {% if form.has_orders %}
+                        <div class="alert alert-info small py-2">
+                            Date and dish are locked because orders already exist for this menu.
+                        </div>
+                    {% endif %}
                 {% else %}
                     <p class="text-muted small mb-3">
                         Visible to customers in pincode <strong>{{ user.pincode }}</strong>.

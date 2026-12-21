@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+
+{% block title %}My Orders - Hyperlocal Tiffin{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2 mb-4">
+    <div>
+        <h1 class="h4 mb-1">My Orders</h1>
+        <p class="text-muted small mb-0">View your order history and cancel active orders before cut-off.</p>
+    </div>
+    <a href="{% url 'tiffin:customer_menus' %}" class="btn btn-outline-primary btn-sm">Browse Open Menus</a>
+</div>
+
+{% if orders %}
+    <div class="row g-3">
+        {% for order in orders %}
+            <div class="col-md-6 col-lg-4">
+                <div class="card h-100 shadow-sm">
+                    <div class="card-body d-flex flex-column">
+                        <div class="d-flex justify-content-between align-items-start mb-2">
+                            <span class="text-muted small">{{ order.menu.date|date:"D, d M Y" }}</span>
+                            {% if order.status == "placed" %}
+                                <span class="badge bg-success">Placed</span>
+                            {% else %}
+                                <span class="badge bg-secondary">Cancelled</span>
+                            {% endif %}
+                        </div>
+                        <h2 class="h5 mb-1">{{ order.menu.dish_name }}</h2>
+                        <p class="text-muted small mb-2">
+                            By <strong>{{ order.menu.cook.username }}</strong>
+                        </p>
+                        <ul class="list-unstyled small text-muted mb-3">
+                            <li>Quantity: <strong>{{ order.quantity }}</strong></li>
+                            <li>Total: <strong>&#8377;{{ order.total_price }}</strong></li>
+                            <li>Ordered: {{ order.created_at|date:"d M Y, h:i A" }}</li>
+                            <li>Cut-off: {{ order.menu.cutoff_at|date:"d M Y, h:i A" }}</li>
+                            {% if order.cancelled_at %}
+                                <li>Cancelled: {{ order.cancelled_at|date:"d M Y, h:i A" }}</li>
+                            {% endif %}
+                        </ul>
+                        <div class="mt-auto">
+                            {% if order.is_cancellable %}
+                                <form method="post" action="{% url 'tiffin:order_cancel' order.pk %}">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-outline-danger btn-sm w-100">
+                                        Cancel Order
+                                    </button>
+                                </form>
+                            {% elif order.status == "placed" %}
+                                <span class="text-muted small">Cut-off passed; cannot cancel.</span>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+            </div>
+        {% endfor %}
+    </div>
+{% else %}
+    <div class="card shadow-sm">
+        <div class="card-body text-center py-5">
+            <h2 class="h5 mb-2">No orders yet</h2>
+            <p class="text-muted mb-3">Browse open menus in pincode {{ user.pincode }} to place your first order.</p>
+            <a href="{% url 'tiffin:customer_menus' %}" class="btn btn-primary">Browse Open Menus</a>
+        </div>
+    </div>
+{% endif %}
+{% endblock %}

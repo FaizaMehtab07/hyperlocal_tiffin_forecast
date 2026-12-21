@@ -36,9 +36,12 @@
                             <li>Boxes left: <strong>{{ menu.boxes_left }}</strong> / {{ menu.box_limit }}</li>
                             <li>Cut-off: {{ menu.cutoff_at|date:"d M Y, h:i A" }}</li>
                         </ul>
-                        <div class="mt-auto">
-                            <a href="{% url 'tiffin:menu_edit' menu.pk %}" class="btn btn-outline-primary btn-sm w-100">
+                        <div class="mt-auto d-flex gap-2">
+                            <a href="{% url 'tiffin:menu_edit' menu.pk %}" class="btn btn-outline-primary btn-sm flex-grow-1">
                                 Edit Menu
+                            </a>
+                            <a href="{% url 'tiffin:cook_orders' %}?date={{ menu.date|date:'Y-m-d' }}" class="btn btn-outline-secondary btn-sm flex-grow-1">
+                                Orders ({{ menu.sold_boxes }})
                             </a>
                         </div>
                     </div>

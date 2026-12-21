@@ -29,9 +29,9 @@
                             Order before: {{ menu.cutoff_at|date:"d M Y, h:i A" }}
                         </p>
                         <div class="mt-auto">
-                            <span class="badge bg-light text-dark border w-100 py-2">
-                                Ordering opens in Phase 3
-                            </span>
+                            <a href="{% url 'tiffin:order_create' menu.pk %}" class="btn btn-primary btn-sm w-100">
+                                Order Now
+                            </a>
                         </div>
                     </div>
                 </div>

@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from accounts.models import User
 
-from .models import DailyMenu
+from .models import DailyMenu, Order
 
 
 class DailyMenuModelTests(TestCase):
@@ -343,3 +343,389 @@ class CustomerMenuListTests(TestCase):
     def test_cook_cannot_access_customer_menus(self):
         self.client.force_login(self.cook_same_pin)
         self.assertEqual(self.client.get(reverse("tiffin:customer_menus")).status_code, 403)
+
+
+class OrderModelTests(TestCase):
+    def test_quantity_must_be_at_least_one(self):
+        cook = User.objects.create_user(
+            username="cook_q",
+            password="Password123!",
+            role=User.Role.COOK,
+            phone="9876543210",
+            pincode="560001",
+        )
+        cust = User.objects.create_user(
+            username="cust_q",
+            password="Password123!",
+            role=User.Role.CUSTOMER,
+            phone="9876543211",
+            pincode="560001",
+        )
+        menu = DailyMenu.objects.create(
+            cook=cook,
+            date=timezone.localdate(),
+            dish_name="Poha",
+            price=Decimal("70.00"),
+            cutoff_at=timezone.now() + timedelta(hours=2),
+            box_limit=5,
+        )
+        order = Order(menu=menu, customer=cust, quantity=0)
+        with self.assertRaises(ValidationError):
+            order.full_clean()
+
+
+class OrderingAndCancellingTests(TestCase):
+    def setUp(self):
+        self.cook = User.objects.create_user(
+            username="cook_ord",
+            password="Password123!",
+            role=User.Role.COOK,
+            phone="9876543210",
+            pincode="560001",
+        )
+        self.cust1 = User.objects.create_user(
+            username="cust1_ord",
+            password="Password123!",
+            role=User.Role.CUSTOMER,
+            phone="9876543211",
+            pincode="560001",
+        )
+        self.cust2 = User.objects.create_user(
+            username="cust2_ord",
+            password="Password123!",
+            role=User.Role.CUSTOMER,
+            phone="9876543212",
+            pincode="560001",
+        )
+        self.cust_other_pin = User.objects.create_user(
+            username="cust_other",
+            password="Password123!",
+            role=User.Role.CUSTOMER,
+            phone="9876543213",
+            pincode="400001",
+        )
+        self.today = timezone.localdate()
+        self.future_cutoff = timezone.now() + timedelta(hours=3)
+        self.menu = DailyMenu.objects.create(
+            cook=self.cook,
+            date=self.today,
+            dish_name="Chole Bhature",
+            price=Decimal("120.00"),
+            cutoff_at=self.future_cutoff,
+            box_limit=5,
+        )
+
+    def test_customer_places_order_and_decrements_boxes_left(self):
+        self.client.force_login(self.cust1)
+        resp = self.client.post(
+            reverse("tiffin:order_create", args=[self.menu.pk]),
+            {"quantity": 2},
+            follow=True,
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Chole Bhature")
+        self.menu.refresh_from_db()
+        self.assertEqual(self.menu.boxes_left, 3)
+        order = Order.objects.get(customer=self.cust1, menu=self.menu)
+        self.assertEqual(order.quantity, 2)
+        self.assertEqual(order.status, Order.Status.PLACED)
+        self.assertEqual(order.total_price, Decimal("240.00"))
+
+    def test_last_box_not_sold_twice_and_sold_out_rejected(self):
+        self.menu.boxes_left = 1
+        self.menu.save(update_fields=["boxes_left"])
+
+        # Customer 1 buys the last box
+        self.client.force_login(self.cust1)
+        resp1 = self.client.post(
+            reverse("tiffin:order_create", args=[self.menu.pk]),
+            {"quantity": 1},
+        )
+        self.assertRedirects(resp1, reverse("tiffin:my_orders"))
+        self.menu.refresh_from_db()
+        self.assertEqual(self.menu.boxes_left, 0)
+
+        # Customer 2 tries to buy from the now sold-out menu
+        self.client.force_login(self.cust2)
+        resp2 = self.client.post(
+            reverse("tiffin:order_create", args=[self.menu.pk]),
+            {"quantity": 1},
+        )
+        self.assertEqual(resp2.status_code, 200)
+        self.assertContains(resp2, "sold out")
+        self.menu.refresh_from_db()
+        self.assertEqual(self.menu.boxes_left, 0)
+        self.assertEqual(Order.objects.filter(menu=self.menu).count(), 1)
+
+    def test_order_exceeding_boxes_left_rejected(self):
+        self.client.force_login(self.cust1)
+        resp = self.client.post(
+            reverse("tiffin:order_create", args=[self.menu.pk]),
+            {"quantity": 6},
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Only 5 box(es) left")
+        self.menu.refresh_from_db()
+        self.assertEqual(self.menu.boxes_left, 5)
+        self.assertEqual(Order.objects.count(), 0)
+
+    def test_cannot_order_after_cutoff_on_server(self):
+        self.menu.cutoff_at = timezone.now() - timedelta(minutes=1)
+        self.menu.save(update_fields=["cutoff_at"])
+
+        self.client.force_login(self.cust1)
+        resp = self.client.post(
+            reverse("tiffin:order_create", args=[self.menu.pk]),
+            {"quantity": 1},
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "cut-off time for this menu has passed")
+        self.menu.refresh_from_db()
+        self.assertEqual(self.menu.boxes_left, 5)
+        self.assertEqual(Order.objects.count(), 0)
+
+    def test_cannot_cancel_after_cutoff_on_server(self):
+        self.client.force_login(self.cust1)
+        self.client.post(
+            reverse("tiffin:order_create", args=[self.menu.pk]),
+            {"quantity": 2},
+        )
+        order = Order.objects.get(customer=self.cust1)
+
+        # Move cut-off into the past
+        self.menu.cutoff_at = timezone.now() - timedelta(minutes=1)
+        self.menu.save(update_fields=["cutoff_at"])
+
+        resp = self.client.post(
+            reverse("tiffin:order_cancel", args=[order.pk]),
+            follow=True,
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "after the cut-off time")
+        order.refresh_from_db()
+        self.menu.refresh_from_db()
+        self.assertEqual(order.status, Order.Status.PLACED)
+        self.assertIsNone(order.cancelled_at)
+        self.assertEqual(self.menu.boxes_left, 3)
+
+    def test_double_cancel_does_not_return_boxes_twice(self):
+        self.client.force_login(self.cust1)
+        self.client.post(
+            reverse("tiffin:order_create", args=[self.menu.pk]),
+            {"quantity": 2},
+        )
+        order = Order.objects.get(customer=self.cust1)
+        self.menu.refresh_from_db()
+        self.assertEqual(self.menu.boxes_left, 3)
+
+        # First cancel succeeds and returns 2 boxes
+        resp1 = self.client.post(
+            reverse("tiffin:order_cancel", args=[order.pk]),
+            follow=True,
+        )
+        self.assertEqual(resp1.status_code, 200)
+        order.refresh_from_db()
+        self.menu.refresh_from_db()
+        self.assertEqual(order.status, Order.Status.CANCELLED)
+        self.assertIsNotNone(order.cancelled_at)
+        self.assertEqual(self.menu.boxes_left, 5)
+
+        # Second cancel must NOT add 2 boxes again
+        resp2 = self.client.post(
+            reverse("tiffin:order_cancel", args=[order.pk]),
+            follow=True,
+        )
+        self.assertEqual(resp2.status_code, 200)
+        self.assertContains(resp2, "already cancelled")
+        self.menu.refresh_from_db()
+        self.assertEqual(self.menu.boxes_left, 5)
+
+    def test_pincode_and_ownership_checks_on_orders(self):
+        # Customer from another pincode cannot order
+        self.client.force_login(self.cust_other_pin)
+        self.assertEqual(
+            self.client.post(
+                reverse("tiffin:order_create", args=[self.menu.pk]),
+                {"quantity": 1},
+            ).status_code,
+            403,
+        )
+
+        # cust1 places an order; cust2 cannot see or cancel cust1's order
+        self.client.force_login(self.cust1)
+        self.client.post(
+            reverse("tiffin:order_create", args=[self.menu.pk]),
+            {"quantity": 1},
+            follow=True,
+        )
+        order = Order.objects.get(customer=self.cust1)
+        self.client.post(reverse("accounts:logout"))
+
+        self.client.force_login(self.cust2)
+        my_orders_resp = self.client.get(reverse("tiffin:my_orders"))
+        self.assertNotContains(my_orders_resp, "Chole Bhature")
+        cancel_resp = self.client.post(reverse("tiffin:order_cancel", args=[order.pk]))
+        self.assertEqual(cancel_resp.status_code, 403)
+        order.refresh_from_db()
+        self.assertEqual(order.status, Order.Status.PLACED)
+
+
+class MenuOrderLockTests(TestCase):
+    def setUp(self):
+        self.cook = User.objects.create_user(
+            username="cook_lock",
+            password="Password123!",
+            role=User.Role.COOK,
+            phone="9876543210",
+            pincode="560001",
+        )
+        self.customer = User.objects.create_user(
+            username="cust_lock",
+            password="Password123!",
+            role=User.Role.CUSTOMER,
+            phone="9876543211",
+            pincode="560001",
+        )
+        self.today = timezone.localdate()
+        self.future_cutoff = timezone.now() + timedelta(hours=3)
+        self.cutoff_str = timezone.localtime(self.future_cutoff).strftime("%Y-%m-%dT%H:%M")
+        self.menu = DailyMenu.objects.create(
+            cook=self.cook,
+            date=self.today,
+            dish_name="Original Thali",
+            price=Decimal("100.00"),
+            cutoff_at=self.future_cutoff,
+            box_limit=10,
+            boxes_left=7,
+        )
+        self.order = Order.objects.create(
+            menu=self.menu,
+            customer=self.customer,
+            quantity=3,
+            status=Order.Status.PLACED,
+        )
+
+    def test_date_and_dish_cannot_change_when_active_order_exists(self):
+        self.client.force_login(self.cook)
+        resp = self.client.post(
+            reverse("tiffin:menu_edit", args=[self.menu.pk]),
+            {
+                "date": (self.today + timedelta(days=1)).isoformat(),
+                "dish_name": "Changed Dish",
+                "price": "115.00",
+                "cutoff_at": self.cutoff_str,
+                "box_limit": 12,
+            },
+            follow=True,
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.menu.refresh_from_db()
+        # Disabled fields keep original date and dish even when tampered in POST
+        self.assertEqual(self.menu.date, self.today)
+        self.assertEqual(self.menu.dish_name, "Original Thali")
+        self.assertEqual(self.menu.price, Decimal("115.00"))
+        self.assertEqual(self.menu.box_limit, 12)
+        self.assertEqual(self.menu.boxes_left, 9)  # 7 + (12 - 10)
+
+    def test_box_limit_cannot_go_below_active_sold(self):
+        self.client.force_login(self.cook)
+        resp = self.client.post(
+            reverse("tiffin:menu_edit", args=[self.menu.pk]),
+            {
+                "price": "100.00",
+                "cutoff_at": self.cutoff_str,
+                "box_limit": 2,
+            },
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "cannot be less than 3")
+        self.menu.refresh_from_db()
+        self.assertEqual(self.menu.box_limit, 10)
+        self.assertEqual(self.menu.boxes_left, 7)
+
+    def test_date_and_dish_remain_locked_even_after_cancel_but_limit_can_drop(self):
+        self.order.status = Order.Status.CANCELLED
+        self.order.cancelled_at = timezone.now()
+        self.order.save(update_fields=["status", "cancelled_at"])
+        self.menu.boxes_left = 10
+        self.menu.save(update_fields=["boxes_left"])
+
+        self.client.force_login(self.cook)
+        self.client.post(
+            reverse("tiffin:menu_edit", args=[self.menu.pk]),
+            {
+                "date": (self.today + timedelta(days=2)).isoformat(),
+                "dish_name": "Sneaky Rename",
+                "price": "105.00",
+                "cutoff_at": self.cutoff_str,
+                "box_limit": 4,
+            },
+            follow=True,
+        )
+        self.menu.refresh_from_db()
+        self.assertEqual(self.menu.date, self.today)
+        self.assertEqual(self.menu.dish_name, "Original Thali")
+        self.assertEqual(self.menu.box_limit, 4)
+        self.assertEqual(self.menu.boxes_left, 4)
+
+
+class CookOrdersViewTests(TestCase):
+    def setUp(self):
+        self.cook1 = User.objects.create_user(
+            username="cook_o1",
+            password="Password123!",
+            role=User.Role.COOK,
+            phone="9876543210",
+            pincode="560001",
+        )
+        self.cook2 = User.objects.create_user(
+            username="cook_o2",
+            password="Password123!",
+            role=User.Role.COOK,
+            phone="9876543211",
+            pincode="560001",
+        )
+        self.customer = User.objects.create_user(
+            username="cust_o1",
+            password="Password123!",
+            role=User.Role.CUSTOMER,
+            phone="9876543212",
+            pincode="560001",
+        )
+        self.today = timezone.localdate()
+        self.menu1 = DailyMenu.objects.create(
+            cook=self.cook1,
+            date=self.today,
+            dish_name="Cook1 Masala Dosa",
+            price=Decimal("90.00"),
+            cutoff_at=timezone.now() + timedelta(hours=2),
+            box_limit=10,
+            boxes_left=8,
+        )
+        self.menu2 = DailyMenu.objects.create(
+            cook=self.cook2,
+            date=self.today,
+            dish_name="Cook2 Idli",
+            price=Decimal("60.00"),
+            cutoff_at=timezone.now() + timedelta(hours=2),
+            box_limit=10,
+            boxes_left=7,
+        )
+        Order.objects.create(menu=self.menu1, customer=self.customer, quantity=2)
+        Order.objects.create(menu=self.menu2, customer=self.customer, quantity=3)
+
+    def test_cook_sees_only_own_orders_for_date(self):
+        self.client.force_login(self.cook1)
+        resp = self.client.get(
+            reverse("tiffin:cook_orders"),
+            {"date": self.today.isoformat()},
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Cook1 Masala Dosa")
+        self.assertContains(resp, "cust_o1")
+        self.assertContains(resp, "180.00")
+        self.assertNotContains(resp, "Cook2 Idli")
+
+    def test_customer_cannot_access_cook_orders(self):
+        self.client.force_login(self.customer)
+        self.assertEqual(self.client.get(reverse("tiffin:cook_orders")).status_code, 403)

@@ -36,9 +36,15 @@
                             <li class="nav-item">
                                 <a class="nav-link" href="{% url 'tiffin:menu_create' %}">Publish Menu</a>
                             </li>
+                            <li class="nav-item">
+                                <a class="nav-link" href="{% url 'tiffin:cook_orders' %}">Orders</a>
+                            </li>
                         {% elif user.is_customer %}
                             <li class="nav-item">
                                 <a class="nav-link" href="{% url 'tiffin:customer_menus' %}">Open Menus</a>
+                            </li>
+                            <li class="nav-item">
+                                <a class="nav-link" href="{% url 'tiffin:my_orders' %}">My Orders</a>
                             </li>
                         {% endif %}
                         {% if user.is_staff %}
