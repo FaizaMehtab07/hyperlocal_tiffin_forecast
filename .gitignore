@@ -17,6 +17,9 @@ db.sqlite3
 artifacts/*.joblib
 *.joblib
 
+# Local phase study notes (kept locally, excluded from Git)
+phase-*.md
+
 # IDE & OS files
 .vscode/
 .idea/
