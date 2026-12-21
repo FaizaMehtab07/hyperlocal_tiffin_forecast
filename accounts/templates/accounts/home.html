@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+
+{% block title %}Welcome - Hyperlocal Tiffin{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-8 col-lg-7">
+        <div class="card shadow-sm">
+            <div class="card-body p-4 p-md-5 text-center">
+                <h1 class="h2 fw-bold mb-3">Fresh Home-Cooked Tiffins Near You</h1>
+                <p class="text-muted mb-4">
+                    Home cooks publish a daily menu for their neighbourhood pincode, customers order before
+                    the cut-off time, and cooks plan tomorrow's ingredients with daily demand forecasts.
+                </p>
+                <div class="d-grid gap-2 d-sm-flex justify-content-sm-center">
+                    <a href="{% url 'accounts:register' %}" class="btn btn-primary btn-lg px-4">Create Account</a>
+                    <a href="{% url 'accounts:login' %}" class="btn btn-outline-secondary btn-lg px-4">Log In</a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
