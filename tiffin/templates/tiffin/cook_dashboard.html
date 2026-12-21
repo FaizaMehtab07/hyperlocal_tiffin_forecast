@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+
+{% block title %}Cook Dashboard - Hyperlocal Tiffin{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2 mb-4">
+    <div>
+        <h1 class="h4 mb-1">Cook Dashboard</h1>
+        <p class="text-muted small mb-0">
+            Pincode: <strong>{{ user.pincode }}</strong> &middot;
+            Phone: <strong>{{ user.phone }}</strong>
+        </p>
+    </div>
+    <a href="{% url 'tiffin:menu_create' %}" class="btn btn-primary">+ Publish Daily Menu</a>
+</div>
+
+{% if menus %}
+    <div class="row g-3">
+        {% for menu in menus %}
+            <div class="col-md-6 col-lg-4">
+                <div class="card h-100 shadow-sm">
+                    <div class="card-body d-flex flex-column">
+                        <div class="d-flex justify-content-between align-items-start mb-2">
+                            <span class="text-muted small">{{ menu.date|date:"D, d M Y" }}</span>
+                            {% if menu.status_label == "Open" %}
+                                <span class="badge bg-success">Open</span>
+                            {% elif menu.status_label == "Sold Out" %}
+                                <span class="badge bg-danger">Sold Out</span>
+                            {% else %}
+                                <span class="badge bg-secondary">Closed</span>
+                            {% endif %}
+                        </div>
+                        <h2 class="h5 mb-1">{{ menu.dish_name }}</h2>
+                        <p class="fw-semibold text-primary mb-2">&#8377;{{ menu.price }}</p>
+                        <ul class="list-unstyled small text-muted mb-3">
+                            <li>Boxes left: <strong>{{ menu.boxes_left }}</strong> / {{ menu.box_limit }}</li>
+                            <li>Cut-off: {{ menu.cutoff_at|date:"d M Y, h:i A" }}</li>
+                        </ul>
+                        <div class="mt-auto">
+                            <a href="{% url 'tiffin:menu_edit' menu.pk %}" class="btn btn-outline-primary btn-sm w-100">
+                                Edit Menu
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        {% endfor %}
+    </div>
+{% else %}
+    <div class="card shadow-sm">
+        <div class="card-body text-center py-5">
+            <h2 class="h5 mb-2">No menus published yet</h2>
+            <p class="text-muted mb-3">Publish your first daily tiffin menu for pincode {{ user.pincode }}.</p>
+            <a href="{% url 'tiffin:menu_create' %}" class="btn btn-primary">Publish Daily Menu</a>
+        </div>
+    </div>
+{% endif %}
+{% endblock %}

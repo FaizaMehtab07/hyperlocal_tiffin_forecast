@@ -31,11 +31,14 @@
                     {% if user.is_authenticated %}
                         {% if user.is_cook %}
                             <li class="nav-item">
-                                <a class="nav-link" href="{% url 'accounts:cook_home' %}">Cook Dashboard</a>
+                                <a class="nav-link" href="{% url 'tiffin:cook_dashboard' %}">Cook Dashboard</a>
+                            </li>
+                            <li class="nav-item">
+                                <a class="nav-link" href="{% url 'tiffin:menu_create' %}">Publish Menu</a>
                             </li>
                         {% elif user.is_customer %}
                             <li class="nav-item">
-                                <a class="nav-link" href="{% url 'accounts:customer_home' %}">Browse Menus</a>
+                                <a class="nav-link" href="{% url 'tiffin:customer_menus' %}">Open Menus</a>
                             </li>
                         {% endif %}
                         {% if user.is_staff %}

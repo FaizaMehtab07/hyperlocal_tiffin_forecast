@@ -66,7 +66,7 @@ class AccountAuthFlowTests(TestCase):
             follow=True,
         )
         self.assertEqual(response.status_code, 200)
-        self.assertTemplateUsed(response, "accounts/cook_home.html")
+        self.assertTemplateUsed(response, "tiffin/cook_dashboard.html")
         created = User.objects.get(username="new_cook")
         self.assertEqual(created.role, User.Role.COOK)
         self.assertEqual(created.pincode, "400001")
@@ -94,7 +94,7 @@ class AccountAuthFlowTests(TestCase):
             {"username": "cook1", "password": "Password123!"},
             follow=True,
         )
-        self.assertRedirects(resp_cook, reverse("accounts:cook_home"))
+        self.assertRedirects(resp_cook, reverse("tiffin:cook_dashboard"))
         self.assertContains(resp_cook, "Cook Dashboard")
 
         self.client.post(reverse("accounts:logout"))
@@ -104,8 +104,8 @@ class AccountAuthFlowTests(TestCase):
             {"username": "cust1", "password": "Password123!"},
             follow=True,
         )
-        self.assertRedirects(resp_cust, reverse("accounts:customer_home"))
-        self.assertContains(resp_cust, "Welcome, cust1")
+        self.assertRedirects(resp_cust, reverse("tiffin:customer_menus"))
+        self.assertContains(resp_cust, "Open Menus in 560001")
 
         self.client.post(reverse("accounts:logout"))
 
@@ -119,23 +119,23 @@ class AccountAuthFlowTests(TestCase):
 
     def test_role_isolation_blocks_other_role_and_anonymous_users(self):
         # Anonymous users get redirected to login
-        anon_cook = self.client.get(reverse("accounts:cook_home"))
+        anon_cook = self.client.get(reverse("tiffin:cook_dashboard"))
         self.assertEqual(anon_cook.status_code, 302)
         self.assertIn(reverse("accounts:login"), anon_cook.url)
 
-        anon_cust = self.client.get(reverse("accounts:customer_home"))
+        anon_cust = self.client.get(reverse("tiffin:customer_menus"))
         self.assertEqual(anon_cust.status_code, 302)
         self.assertIn(reverse("accounts:login"), anon_cust.url)
 
         # Cook cannot visit customer page
         self.client.force_login(self.cook)
-        self.assertEqual(self.client.get(reverse("accounts:customer_home")).status_code, 403)
-        self.assertEqual(self.client.get(reverse("accounts:cook_home")).status_code, 200)
+        self.assertEqual(self.client.get(reverse("tiffin:customer_menus")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("tiffin:cook_dashboard")).status_code, 200)
 
         # Customer cannot visit cook page
         self.client.force_login(self.customer)
-        self.assertEqual(self.client.get(reverse("accounts:cook_home")).status_code, 403)
-        self.assertEqual(self.client.get(reverse("accounts:customer_home")).status_code, 200)
+        self.assertEqual(self.client.get(reverse("tiffin:cook_dashboard")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("tiffin:customer_menus")).status_code, 200)
 
     def test_logout_requires_post_and_clears_session(self):
         self.client.force_login(self.customer)
@@ -144,7 +144,7 @@ class AccountAuthFlowTests(TestCase):
 
         post_logout = self.client.post(reverse("accounts:logout"))
         self.assertRedirects(post_logout, reverse("accounts:login"))
-        self.assertEqual(self.client.get(reverse("accounts:customer_home")).status_code, 302)
+        self.assertEqual(self.client.get(reverse("tiffin:customer_menus")).status_code, 302)
 
     def test_admin_user_changelist_shows_custom_fields(self):
         self.client.force_login(self.admin_user)

@@ -4,7 +4,7 @@ from django.contrib.auth.forms import AuthenticationForm, UserCreationForm
 from .models import User
 
 
-def _apply_bootstrap_classes(form):
+def apply_bootstrap_classes(form):
     """Add Bootstrap classes consistently to all visible form widgets."""
     for field in form.fields.values():
         widget = field.widget
@@ -35,7 +35,7 @@ class UserRegistrationForm(UserCreationForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        _apply_bootstrap_classes(self)
+        apply_bootstrap_classes(self)
 
 
 class StyledAuthenticationForm(AuthenticationForm):
@@ -43,4 +43,4 @@ class StyledAuthenticationForm(AuthenticationForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        _apply_bootstrap_classes(self)
+        apply_bootstrap_classes(self)
