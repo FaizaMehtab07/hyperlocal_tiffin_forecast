@@ -57,6 +57,10 @@ class DailyMenu(models.Model):
     def sold_boxes(self):
         return max(self.box_limit - self.boxes_left, 0)
 
+    @property
+    def is_sold_out(self):
+        return self.boxes_left == 0
+
     def is_open(self, now=None):
         current_time = now or timezone.now()
         return self.boxes_left > 0 and self.cutoff_at > current_time
@@ -113,3 +117,17 @@ class Order(models.Model):
 
     def __str__(self):
         return f"Order #{self.pk} - {self.customer.username} x{self.quantity} ({self.status})"
+
+
+class Holiday(models.Model):
+    """Calendar holiday that can shift daily tiffin demand."""
+
+    date = models.DateField(unique=True)
+    name = models.CharField(max_length=120)
+    is_sample = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["date"]
+
+    def __str__(self):
+        return f"{self.date} - {self.name}"

@@ -1,15 +1,19 @@
 from datetime import timedelta
 from decimal import Decimal
+from io import StringIO
 
 from django.core.exceptions import ValidationError
+from django.core.management import call_command
 from django.db import IntegrityError, transaction
+from django.db.models import Sum
+from django.db.models.functions import Coalesce
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import User
 
-from .models import DailyMenu, Order
+from .models import DailyMenu, Holiday, Order
 
 
 class DailyMenuModelTests(TestCase):
@@ -729,3 +733,102 @@ class CookOrdersViewTests(TestCase):
     def test_customer_cannot_access_cook_orders(self):
         self.client.force_login(self.customer)
         self.assertEqual(self.client.get(reverse("tiffin:cook_orders")).status_code, 403)
+
+
+class SampleDataTests(TestCase):
+    def test_seed_sample_data_patterns_reproducibility_and_isolation(self):
+        # Real user data must remain untouched when sample seeding runs
+        real_cook = User.objects.create_user(
+            username="real_cook_keep",
+            password="Password123!",
+            role=User.Role.COOK,
+            phone="9876543210",
+            pincode="560001",
+        )
+        today = timezone.localdate()
+        real_menu = DailyMenu.objects.create(
+            cook=real_cook,
+            date=today,
+            dish_name="Real Live Menu",
+            price=Decimal("100.00"),
+            cutoff_at=timezone.now() + timedelta(hours=2),
+            box_limit=10,
+            is_sample=False,
+        )
+        real_holiday = Holiday.objects.create(
+            date=today + timedelta(days=5),
+            name="Real Future Holiday",
+            is_sample=False,
+        )
+
+        out1 = StringIO()
+        call_command("seed_sample_data", days=180, seed=42, stdout=out1)
+
+        # Real records preserved
+        self.assertTrue(DailyMenu.objects.filter(pk=real_menu.pk, is_sample=False).exists())
+        self.assertTrue(Holiday.objects.filter(pk=real_holiday.pk, is_sample=False).exists())
+
+        sample_menus = DailyMenu.objects.filter(is_sample=True)
+        sample_orders = Order.objects.filter(is_sample=True)
+        sample_holidays = Holiday.objects.filter(is_sample=True)
+
+        self.assertGreater(sample_menus.count(), 500)
+        self.assertGreater(sample_orders.count(), 1000)
+        self.assertGreater(sample_holidays.count(), 5)
+
+        # All sample menus are in the past, ending yesterday
+        self.assertFalse(sample_menus.filter(date__gte=today).exists())
+
+        # Both sold-out days and missing menu days exist
+        self.assertTrue(sample_menus.filter(boxes_left=0).exists())
+        self.assertLess(sample_menus.count(), 4 * 180)
+
+        # Cancelled orders exist alongside placed orders
+        self.assertTrue(sample_orders.filter(status=Order.Status.CANCELLED).exists())
+        self.assertTrue(sample_orders.filter(status=Order.Status.PLACED).exists())
+
+        # Verify accounting and pattern signals across sample menus
+        placed_by_menu = dict(
+            sample_orders.filter(status=Order.Status.PLACED)
+            .values("menu_id")
+            .annotate(total=Coalesce(Sum("quantity"), 0))
+            .values_list("menu_id", "total")
+        )
+        holiday_dates = set(sample_holidays.values_list("date", flat=True))
+
+        weekday_vals, weekend_vals = [], []
+        paneer_vals, khichdi_vals = [], []
+        holiday_vals, regular_vals = [], []
+
+        for menu in sample_menus:
+            sold = placed_by_menu.get(menu.pk, 0)
+            self.assertEqual(menu.boxes_left, menu.box_limit - sold)
+            if menu.date.weekday() < 5:
+                weekday_vals.append(sold)
+            else:
+                weekend_vals.append(sold)
+            if menu.dish_name == "Paneer Butter Masala Meal":
+                paneer_vals.append(sold)
+            elif menu.dish_name == "Khichdi Kadhi":
+                khichdi_vals.append(sold)
+            if menu.date in holiday_dates:
+                holiday_vals.append(sold)
+            else:
+                regular_vals.append(sold)
+
+        self.assertGreater(sum(weekday_vals) / len(weekday_vals), sum(weekend_vals) / len(weekend_vals))
+        self.assertGreater(sum(paneer_vals) / len(paneer_vals), sum(khichdi_vals) / len(khichdi_vals))
+        self.assertGreater(sum(regular_vals) / len(regular_vals), sum(holiday_vals) / len(holiday_vals))
+
+        # Re-running with the same seed is idempotent and deterministic
+        first_menu_count = sample_menus.count()
+        first_sold_sum = sum(placed_by_menu.values())
+
+        out2 = StringIO()
+        call_command("seed_sample_data", days=180, seed=42, stdout=out2)
+        self.assertEqual(DailyMenu.objects.filter(is_sample=True).count(), first_menu_count)
+        second_sold_sum = (
+            Order.objects.filter(is_sample=True, status=Order.Status.PLACED)
+            .aggregate(total=Coalesce(Sum("quantity"), 0))["total"]
+        )
+        self.assertEqual(second_sold_sum, first_sold_sum)
