@@ -89,6 +89,8 @@ A Django web application where home cooks publish daily tiffin menus for their n
 
 ## Demo Accounts (after `seed_sample_data`)
 
+These are sample accounts for local use only, and the passwords must be changed for any real deployment.
+
 | Role | Usernames | Pincode | Password |
 | :--- | :--- | :--- | :--- |
 | Cook | `sample_cook_1`, `sample_cook_2` | `560001` | `SamplePass123!` |
@@ -100,9 +102,10 @@ A Django web application where home cooks publish daily tiffin menus for their n
 
 Evaluated on the seeded 6-month dataset (`seed=42`, 631 rows after the minimum history filter across 4 cooks, `2026-06-30` to `2026-12-21`):
 
+- **Average boxes sold per cook per day:** `19.02` boxes
 - **Train:** `< 2026-10-23` (411 rows)
 - **Validation Month:** `2026-10-23` to `2026-11-21` (111 rows) — used to select the best model
-- **Final Test Month:** `>= 2026-11-22` (109 rows) — held out to report the winner's unbiased error
+- **Final Test Month:** `>= 2026-11-22` (109 rows) — held out to report unbiased error
 
 | Model | Validation MAE (boxes) | Selected |
 | :--- | ---: | :--- |
@@ -110,9 +113,22 @@ Evaluated on the seeded 6-month dataset (`seed=42`, 631 rows after the minimum h
 | Linear Regression | 1.650 | Best |
 | Random Forest | 1.838 | |
 
-**Separate Final Test Month MAE (Linear Regression):** `1.676` boxes.
+| Model | Final Test Month MAE (boxes) |
+| :--- | ---: |
+| Baseline (Same Weekday Last Week) | 4.043 |
+| Linear Regression (Best Model) | 1.676 |
 
 *(Lower MAE is better. If you run on a different dataset where the baseline wins, the command prints that honestly and saves the baseline.)*
+
+## Tests
+
+The project uses Django's built-in test framework covering accounts/role checks, menus and pincode filtering, atomic ordering/cancelling/edit locks, sample data patterns, feature leakage/missing days, chronological splits, and the forecast page.
+
+```powershell
+python manage.py test -v 2
+```
+
+Latest result: **41 passing tests** (`Ran 41 tests ... OK`).
 
 ## Key URLs
 
@@ -131,13 +147,20 @@ Evaluated on the seeded 6-month dataset (`seed=42`, 631 rows after the minimum h
 
 ## Screenshots
 
-Capture and add screenshots of your running app here (for example under `docs/screenshots/`):
+### Customer Open Menus (`/menus/`)
+![Customer Open Menus](docs/screenshots/customer_menus.png)
 
-- **Customer Open Menus (`/menus/`)** — _add screenshot_
-- **Customer Order History (`/orders/`)** — _add screenshot_
-- **Cook Dashboard (`/cook/`)** — _add screenshot_
-- **Cook Orders for Date (`/cook/orders/`)** — _add screenshot_
-- **Demand Forecast (`/cook/forecast/`)** — _add screenshot_
+### Customer Order History (`/orders/`)
+![Customer Order History](docs/screenshots/customer_orders.png)
+
+### Cook Dashboard (`/cook/`)
+![Cook Dashboard](docs/screenshots/cook_dashboard.png)
+
+### Cook Orders for Date (`/cook/orders/`)
+![Cook Orders for Date](docs/screenshots/cook_orders.png)
+
+### Demand Forecast (`/cook/forecast/`)
+![Cook Demand Forecast](docs/screenshots/cook_forecast.png)
 
 ## Known Limitations
 

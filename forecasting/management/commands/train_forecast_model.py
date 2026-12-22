@@ -4,7 +4,12 @@ import joblib
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
-from forecasting.features import FEATURE_COLUMNS, MIN_PRIOR_MENUS, build_training_dataframe
+from forecasting.features import (
+    FEATURE_COLUMNS,
+    MIN_PRIOR_MENUS,
+    TARGET_COLUMN,
+    build_training_dataframe,
+)
 from forecasting.modeling import MODEL_PATH, evaluate_and_select_model
 
 
@@ -46,8 +51,10 @@ class Command(BaseCommand):
         missing_last_week = int(df["same_weekday_last_week"].isna().sum())
 
         val_end = split["test_start"] - timedelta(days=1)
+        avg_boxes_per_cook_day = float(df[TARGET_COLUMN].mean())
         self.stdout.write("=== Dataset Summary ===")
         self.stdout.write(f"Rows after minimum history filter: {total_rows} across {df['cook_id'].nunique()} cook(s)")
+        self.stdout.write(f"Average boxes sold per cook per day: {avg_boxes_per_cook_day:.2f}")
         self.stdout.write(f"Date range: {split['min_date']} to {split['max_date']}")
         self.stdout.write(
             f"Train: < {split['val_start']} ({split['train_rows']} rows) | "
@@ -83,6 +90,10 @@ class Command(BaseCommand):
                 )
             )
 
+        self.stdout.write(
+            f"Baseline MAE on separate Final Test Month ({split['test_start']}..{split['max_date']}): "
+            f"{results['baseline_test_mae']:.3f} boxes"
+        )
         self.stdout.write(
             f"Selected model MAE on separate Final Test Month ({split['test_start']}..{split['max_date']}): "
             f"{results['final_test_mae']:.3f} boxes"

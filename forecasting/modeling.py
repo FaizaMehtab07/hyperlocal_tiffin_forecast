@@ -146,6 +146,12 @@ def evaluate_and_select_model(df, val_days=30, test_days=30):
     test_preds = winner_for_test.predict(X_test)
     final_test_mae = float(mean_absolute_error(y_test, test_preds))
 
+    # Also report the baseline's MAE on the final test month for reference
+    baseline_for_test = SameWeekdayLastWeekBaseline()
+    baseline_for_test.fit(train_val_df[FEATURE_COLUMNS], train_val_df[TARGET_COLUMN])
+    baseline_test_preds = baseline_for_test.predict(X_test)
+    baseline_test_mae = float(mean_absolute_error(y_test, baseline_test_preds))
+
     # Final production refit on all available history up to max_date
     final_model = dict(build_candidate_models())[best_name]
     final_model.fit(df[FEATURE_COLUMNS], df[TARGET_COLUMN])
@@ -155,6 +161,7 @@ def evaluate_and_select_model(df, val_days=30, test_days=30):
         "best_name": best_name,
         "best_val_mae": best_val_mae,
         "final_test_mae": final_test_mae,
+        "baseline_test_mae": baseline_test_mae,
         "final_model": final_model,
         "split_info": split_info,
     }
